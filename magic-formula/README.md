@@ -21,9 +21,10 @@ export MF_CACHE_DIR=/path/to/pit_cache   # directory with pit_nyse_nasdaq_prices
 jupyter notebook Magic_Formula_Blog_Post.ipynb
 ```
 
-Run the unit test suite (no external cache required):
+Run type checks and the unit test suite (no external cache required):
 
 ```bash
+mypy src tests
 python -m unittest discover -s tests -v
 ```
 

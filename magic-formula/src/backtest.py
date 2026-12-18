@@ -74,7 +74,7 @@ def sim(
                 tc = 0.0
         else:
             tc = 0.0
-        pr[t + 1] = float(np.nansum(w * np.nan_to_num(ret_mat[t + 1], 0.0))) - tc
+        pr[t + 1] = float(np.nansum(w * np.nan_to_num(np.asarray(ret_mat[t + 1], dtype=float), nan=0.0))) - tc
     avg_eligible = float(np.mean(el)) if el else 0.0
     return pd.Series(pr, index=dates).iloc[start_idx + 1:], avg_eligible
 
@@ -107,13 +107,16 @@ def calc_stats(
 def score_og(panel: PanelData, t: int, idx: np.ndarray) -> np.ndarray:
     """Original Magic Formula score: equal-weight cross-sectional rank of ROIC and EBIT/EV."""
     m = panel['mats']
-    return 0.50 * rk(m['roic'][t][idx]) + 0.50 * rk(m['ey_ev'][t][idx])
+    return np.asarray(0.50 * rk(m['roic'][t][idx]) + 0.50 * rk(m['ey_ev'][t][idx]), dtype=float)
 
 
 def score_our(panel: PanelData, t: int, idx: np.ndarray) -> np.ndarray:
     """Alternative ranking: 25% ROA + 25% ROE + 50% E/P cross-sectional percentile ranks."""
     m = panel['mats']
-    return 0.25 * rk(m['roa'][t][idx]) + 0.25 * rk(m['roe'][t][idx]) + 0.50 * rk(m['ey_ep'][t][idx])
+    return np.asarray(
+        0.25 * rk(m['roa'][t][idx]) + 0.25 * rk(m['roe'][t][idx]) + 0.50 * rk(m['ey_ep'][t][idx]),
+        dtype=float,
+    )
 
 
 def make_blend_score(
@@ -136,7 +139,7 @@ def make_blend_score(
         )
         if w_size > 0:
             s = s + w_size * rk(-m['log_mc'][t][idx])
-        return s
+        return np.asarray(s, dtype=float)
 
     return _fn
 
@@ -183,7 +186,9 @@ def decile_analysis(
                         if len(v) > 0:
                             pooled[d].extend(v.tolist())
         for d in range(1, 11):
-            r_dec[d][t + 1] += float(np.nansum(w_dec[d] * np.nan_to_num(ret_mat[t + 1], 0.0)))
+            r_dec[d][t + 1] += float(
+                np.nansum(w_dec[d] * np.nan_to_num(np.asarray(ret_mat[t + 1], dtype=float), nan=0.0))
+            )
 
     rows: list[dict[str, float | str]] = []
     for d in range(1, 11):
@@ -312,7 +317,9 @@ def compute_factor_attribution(
                         nw[vi[ord_i[:q30]]] = -1.0 / q30
                         f_w[fn] = nw
         for fn in f_names:
-            f_r[fn][t + 1] = float(np.nansum(f_w[fn] * np.nan_to_num(m['ret'][t + 1], 0.0)))
+            f_r[fn][t + 1] = float(
+                np.nansum(f_w[fn] * np.nan_to_num(np.asarray(m['ret'][t + 1], dtype=float), nan=0.0))
+            )
 
     factors = pd.DataFrame(
         {
@@ -388,7 +395,7 @@ def path_risk(series: pd.Series, ndx: pd.Series) -> dict[str, float]:
     drawdown = equity / equity.cummax() - 1.0
 
     def _window(a: str, b: str) -> float:
-        return float(drawdown.loc[a:b].min()) * 100.0
+        return float(drawdown[(drawdown.index >= a) & (drawdown.index <= b)].min()) * 100.0
 
     return {
         'Ann Vol %': round(float(series.std() * np.sqrt(252.0)) * 100.0, 2),
@@ -468,7 +475,7 @@ def style_factors(
                     weights[name] = new_w
         for name in names:
             daily[name][t + 1] = float(
-                np.nansum(weights[name] * np.nan_to_num(mats['ret'][t + 1], 0.0))
+                np.nansum(weights[name] * np.nan_to_num(np.asarray(mats['ret'][t + 1], dtype=float), nan=0.0))
             )
     return pd.DataFrame(
         {

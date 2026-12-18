@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import pickle
-from typing import Any, Mapping, TypedDict
+from typing import Any, Mapping, TypedDict, cast
 
 import numpy as np
 import pandas as pd
@@ -55,7 +55,7 @@ def align_pit(s: pd.Series | None, idx: pd.DatetimeIndex) -> pd.Series:
 
 def rk(x: np.ndarray | pd.Series) -> np.ndarray:
     """Cross-sectional percentile rank in (0, 1]."""
-    return pd.Series(x).rank(pct=True).to_numpy(dtype=float)
+    return np.asarray(pd.Series(x).rank(pct=True).to_numpy(dtype=float), dtype=float)
 
 
 def zscore_clip(x: np.ndarray | pd.Series, clip: float = 3.0) -> np.ndarray:
@@ -101,7 +101,7 @@ def load_pit_panel(
 
     spx = prices['^GSPC']['Close'].dropna()
     spx.index = pd.to_datetime(spx.index).tz_localize(None)
-    spx = spx.loc['2015-01-01':'2026-12-11']
+    spx = spx[(spx.index >= '2015-01-01') & (spx.index <= '2026-12-11')]
     dates: pd.DatetimeIndex = spx.index
     spx_ret = spx.pct_change().fillna(0.0)
 
@@ -109,7 +109,7 @@ def load_pit_panel(
     ndx_c.index = pd.to_datetime(ndx_c.index).tz_localize(None)
     ndx_ret = ndx_c.pct_change().reindex(dates).fillna(0.0)
 
-    resolved_gate: UniverseGate = {**DEFAULT_GATE, **(gate or {})}  # type: ignore[assignment]
+    resolved_gate: UniverseGate = cast(UniverseGate, {**DEFAULT_GATE, **(gate or {})})
     tics = sorted(t for t in prices.keys() if not t.startswith('^') and t in sec_data)
     cols = [
         'close', 'ret', 'hist_ok', 'dv_m', 'vol20', 'mc', 'ev', 'debt_ev',
@@ -193,7 +193,7 @@ def opt1_mask(panel: PanelData, t: int) -> np.ndarray:
     """Zero-lookahead eligibility gate. Thresholds come from ``panel['gate']``."""
     m = panel['mats']
     g = panel['gate']
-    return (
+    return np.asarray(
         (m['hist_ok'][t] == 1)
         & np.isfinite(m['close'][t])
         & (m['close'][t] >= g['min_price'])
@@ -209,5 +209,6 @@ def opt1_mask(panel: PanelData, t: int) -> np.ndarray:
         & (m['roa'][t] >= g['min_roa'])
         & (m['roa'][t] < g['max_roa'])
         & (m['roe'][t] >= g['min_roe'])
-        & np.isfinite(m['ey_ep'][t])
+        & np.isfinite(m['ey_ep'][t]),
+        dtype=bool,
     )

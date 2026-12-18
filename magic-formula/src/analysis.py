@@ -319,8 +319,20 @@ def plot_factor_attribution(
     w = 0.34
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.3), dpi=140, gridspec_kw={'width_ratios': [1.6, 1.0]})
 
-    ax1.bar(x - w / 2, [ff_og[f] for f in factors], width=w, color='#10B981', label=f"Original MF (R\u00b2={ff_og['r2']})")
-    ax1.bar(x + w / 2, [ff_our[f] for f in factors], width=w, color='#F59E0B', label=f"Our Ranking (R\u00b2={ff_our['r2']})")
+    ax1.bar(
+        x - w / 2,
+        [ff_og['SMB'], ff_og['VAL'], ff_og['QUAL'], ff_og['MOM']],
+        width=w,
+        color='#10B981',
+        label=f"Original MF (R\u00b2={ff_og['r2']})",
+    )
+    ax1.bar(
+        x + w / 2,
+        [ff_our['SMB'], ff_our['VAL'], ff_our['QUAL'], ff_our['MOM']],
+        width=w,
+        color='#F59E0B',
+        label=f"Our Ranking (R\u00b2={ff_our['r2']})",
+    )
     ax1.axhline(0, color='#475569', lw=1.0)
     ax1.set_xticks(x)
     ax1.set_xticklabels(factors, fontweight='bold')
