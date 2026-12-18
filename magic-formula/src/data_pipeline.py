@@ -1,33 +1,76 @@
+from __future__ import annotations
+
 import os
 import pickle
+from typing import Any, Mapping, TypedDict
+
 import numpy as np
 import pandas as pd
 
 
-def align_pit(s, idx):
+class UniverseGate(TypedDict):
+    """Configuration thresholds for the zero-lookahead eligibility gate."""
+
+    min_history_days: int
+    min_price: float
+    min_mkt_cap: float
+    min_dollar_volume_m: float
+    max_vol_20d: float
+    min_roa: float
+    max_roa: float
+    min_roe: float
+    min_roic: float
+    max_roic: float
+    min_ebit_ev: float
+    max_ebit_ev: float
+
+
+class PanelData(TypedDict):
+    """Aligned daily point-in-time panel returned by :func:`load_pit_panel`."""
+
+    dates: pd.DatetimeIndex
+    tics: list[str]
+    mats: dict[str, np.ndarray]
+    fwd63: np.ndarray
+    fwd252: np.ndarray
+    spx_ret: pd.Series
+    ndx_ret: pd.Series
+    start_idx: int
+    n_days: int
+    n_tics: int
+    rf_d: float
+    rf_annual: float
+    gate: UniverseGate
+    n_price_series: int
+    n_sec_filings: int
+
+
+def align_pit(s: pd.Series | None, idx: pd.DatetimeIndex) -> pd.Series:
     """Forward-fill SEC XBRL series strictly from its filing date onto trading days."""
     if s is None or len(s) == 0:
-        return pd.Series(np.nan, index=idx)
+        return pd.Series(np.nan, index=idx, dtype=float)
     s = s[~s.index.duplicated(keep='last')].sort_index()
     return s.reindex(s.index.union(idx)).ffill().reindex(idx)
 
 
-def rk(x):
+def rk(x: np.ndarray | pd.Series) -> np.ndarray:
     """Cross-sectional percentile rank in (0, 1]."""
-    return pd.Series(x).rank(pct=True).values
+    return pd.Series(x).rank(pct=True).to_numpy(dtype=float)
 
 
-def zscore_clip(x, clip=3.0):
+def zscore_clip(x: np.ndarray | pd.Series, clip: float = 3.0) -> np.ndarray:
     """Cross-sectional z-score clipped at +-clip sigma to prevent outlier distortion."""
-    x = np.asarray(x, dtype=float)
-    mu = np.nanmean(x)
-    sd = np.nanstd(x)
+    arr = np.asarray(x, dtype=float)
+    if arr.size == 0 or not np.isfinite(arr).any():
+        return np.zeros_like(arr, dtype=float)
+    mu = float(np.nanmean(arr))
+    sd = float(np.nanstd(arr))
     if not np.isfinite(sd) or sd < 1e-12:
-        return np.zeros_like(x)
-    return np.clip((x - mu) / sd, -clip, clip)
+        return np.zeros_like(arr, dtype=float)
+    return np.clip((arr - mu) / sd, -clip, clip)
 
 
-DEFAULT_GATE = {
+DEFAULT_GATE: UniverseGate = {
     'min_history_days': 220,
     'min_price': 5.0,
     'min_mkt_cap': 500_000_000,
@@ -43,30 +86,38 @@ DEFAULT_GATE = {
 }
 
 
-def load_pit_panel(cache_dir, start_date='2017-01-03', gate=None, rf_annual=0.04):
+def load_pit_panel(
+    cache_dir: str | os.PathLike[str],
+    start_date: str = '2017-01-03',
+    gate: Mapping[str, Any] | None = None,
+    rf_annual: float = 0.04,
+) -> PanelData:
     """Load cached PIT prices & SEC EDGAR filings and construct aligned daily matrices."""
-    with open(os.path.join(cache_dir, 'pit_nyse_nasdaq_prices.pkl'), 'rb') as f:
-        prices = pickle.load(f)
-    with open(os.path.join(CACHE_DIR := cache_dir, 'pit_nyse_nasdaq_sec.pkl'), 'rb') as f:
-        sec_data = pickle.load(f)
+    cache_path = os.fspath(cache_dir)
+    with open(os.path.join(cache_path, 'pit_nyse_nasdaq_prices.pkl'), 'rb') as f:
+        prices: dict[str, pd.DataFrame] = pickle.load(f)
+    with open(os.path.join(cache_path, 'pit_nyse_nasdaq_sec.pkl'), 'rb') as f:
+        sec_data: dict[str, dict[str, pd.Series | None]] = pickle.load(f)
 
     spx = prices['^GSPC']['Close'].dropna()
     spx.index = pd.to_datetime(spx.index).tz_localize(None)
     spx = spx.loc['2015-01-01':'2026-12-11']
-    dates = spx.index
+    dates: pd.DatetimeIndex = spx.index
     spx_ret = spx.pct_change().fillna(0.0)
 
     ndx_c = prices['^NDX']['Close'].dropna()
     ndx_c.index = pd.to_datetime(ndx_c.index).tz_localize(None)
     ndx_ret = ndx_c.pct_change().reindex(dates).fillna(0.0)
 
-    gate = dict(DEFAULT_GATE if gate is None else gate)
-    tics = sorted([t for t in prices.keys() if not t.startswith('^') and t in sec_data])
+    resolved_gate: UniverseGate = {**DEFAULT_GATE, **(gate or {})}  # type: ignore[assignment]
+    tics = sorted(t for t in prices.keys() if not t.startswith('^') and t in sec_data)
     cols = [
         'close', 'ret', 'hist_ok', 'dv_m', 'vol20', 'mc', 'ev', 'debt_ev',
         'roa', 'roe', 'roic', 'ey_ep', 'ey_ev',
     ]
-    mats = {c: np.full((len(dates), len(tics)), np.nan, dtype=np.float32) for c in cols}
+    mats: dict[str, np.ndarray] = {
+        c: np.full((len(dates), len(tics)), np.nan, dtype=np.float32) for c in cols
+    }
 
     for j, tic in enumerate(tics):
         df_p = prices[tic].copy()
@@ -79,11 +130,13 @@ def load_pit_panel(cache_dir, start_date='2017-01-03', gate=None, rf_annual=0.04
         cs = c.loc[fv:lv].ffill(limit=5).reindex(dates)
         vs = v.loc[fv:lv].ffill(limit=5).reindex(dates)
         r = cs.pct_change()
-        mats['close'][:, j] = cs.values
-        mats['ret'][:, j] = r.values
-        mats['hist_ok'][:, j] = (cs.notna().cumsum() >= int(gate['min_history_days'])).astype(np.float32).values
-        mats['dv_m'][:, j] = ((cs * vs).rolling(20).median() / 1e6).values
-        mats['vol20'][:, j] = (r.rolling(20).std() * np.sqrt(252.0)).values
+        mats['close'][:, j] = cs.to_numpy()
+        mats['ret'][:, j] = r.to_numpy()
+        mats['hist_ok'][:, j] = (
+            cs.notna().cumsum() >= int(resolved_gate['min_history_days'])
+        ).astype(np.float32).to_numpy()
+        mats['dv_m'][:, j] = ((cs * vs).rolling(20).median() / 1e6).to_numpy()
+        mats['vol20'][:, j] = (r.rolling(20).std() * np.sqrt(252.0)).to_numpy()
 
         sec = sec_data[tic]
         ni = align_pit(sec.get('ni_ttm'), dates)
@@ -100,20 +153,20 @@ def load_pit_panel(cache_dir, start_date='2017-01-03', gate=None, rf_annual=0.04
         ic = (equity + debt - cash).where((equity + debt - cash) > 0, np.nan)
         ey_ep = (eps / cs.where(cs > 0, np.nan)).fillna(ni / mc.where(mc > 0, np.nan))
 
-        mats['mc'][:, j] = mc.values
-        mats['ev'][:, j] = ev.values
-        mats['debt_ev'][:, j] = (debt / ev.where(ev > 0, np.nan)).values
-        mats['roa'][:, j] = (ni / assets.replace(0, np.nan)).values
-        mats['roe'][:, j] = (ni / equity.where(equity > 0, np.nan)).values
-        mats['roic'][:, j] = (ebit / ic).values
-        mats['ey_ep'][:, j] = ey_ep.values
-        mats['ey_ev'][:, j] = (ebit / ev.where(ev > 0, np.nan)).values
+        mats['mc'][:, j] = mc.to_numpy()
+        mats['ev'][:, j] = ev.to_numpy()
+        mats['debt_ev'][:, j] = (debt / ev.where(ev > 0, np.nan)).to_numpy()
+        mats['roa'][:, j] = (ni / assets.replace(0, np.nan)).to_numpy()
+        mats['roe'][:, j] = (ni / equity.where(equity > 0, np.nan)).to_numpy()
+        mats['roic'][:, j] = (ebit / ic).to_numpy()
+        mats['ey_ep'][:, j] = ey_ep.to_numpy()
+        mats['ey_ev'][:, j] = (ebit / ev.where(ev > 0, np.nan)).to_numpy()
 
     mats['log_mc'] = np.log10(np.where(mats['mc'] > 0, mats['mc'], np.nan))
     close_df = pd.DataFrame(mats['close'], index=dates, columns=tics)
-    mats['mom_12_1'] = (close_df.shift(21) / close_df.shift(252) - 1.0).values
-    fwd63 = (close_df.shift(-63) / close_df - 1.0).values
-    fwd252 = (close_df.shift(-252) / close_df - 1.0).values
+    mats['mom_12_1'] = (close_df.shift(21) / close_df.shift(252) - 1.0).to_numpy()
+    fwd63 = (close_df.shift(-63) / close_df - 1.0).to_numpy()
+    fwd252 = (close_df.shift(-252) / close_df - 1.0).to_numpy()
 
     start_idx = int(np.searchsorted(dates, pd.Timestamp(start_date)))
     n_days, n_tics = mats['ret'].shape
@@ -130,23 +183,31 @@ def load_pit_panel(cache_dir, start_date='2017-01-03', gate=None, rf_annual=0.04
         'n_tics': n_tics,
         'rf_d': rf_annual / 252.0,
         'rf_annual': rf_annual,
-        'gate': gate,
+        'gate': resolved_gate,
         'n_price_series': len(prices),
         'n_sec_filings': len(sec_data),
     }
 
 
-def opt1_mask(panel, t):
-    """Zero-lookahead eligibility gate. Thresholds come from panel['gate']."""
+def opt1_mask(panel: PanelData, t: int) -> np.ndarray:
+    """Zero-lookahead eligibility gate. Thresholds come from ``panel['gate']``."""
     m = panel['mats']
     g = panel['gate']
     return (
-        (m['hist_ok'][t] == 1) & np.isfinite(m['close'][t]) & (m['close'][t] >= g['min_price']) &
-        np.isfinite(m['ret'][t + 1]) & (m['mc'][t] >= g['min_mkt_cap']) &
-        (m['dv_m'][t] >= g['min_dollar_volume_m']) &
-        (m['vol20'][t] <= g['max_vol_20d']) & (m['ev'][t] > 0) &
-        (m['roic'][t] > g['min_roic']) & (m['roic'][t] < g['max_roic']) &
-        (m['ey_ev'][t] > g['min_ebit_ev']) & (m['ey_ev'][t] < g['max_ebit_ev']) &
-        (m['roa'][t] >= g['min_roa']) & (m['roa'][t] < g['max_roa']) &
-        (m['roe'][t] >= g['min_roe']) & np.isfinite(m['ey_ep'][t])
+        (m['hist_ok'][t] == 1)
+        & np.isfinite(m['close'][t])
+        & (m['close'][t] >= g['min_price'])
+        & np.isfinite(m['ret'][t + 1])
+        & (m['mc'][t] >= g['min_mkt_cap'])
+        & (m['dv_m'][t] >= g['min_dollar_volume_m'])
+        & (m['vol20'][t] <= g['max_vol_20d'])
+        & (m['ev'][t] > 0)
+        & (m['roic'][t] > g['min_roic'])
+        & (m['roic'][t] < g['max_roic'])
+        & (m['ey_ev'][t] > g['min_ebit_ev'])
+        & (m['ey_ev'][t] < g['max_ebit_ev'])
+        & (m['roa'][t] >= g['min_roa'])
+        & (m['roa'][t] < g['max_roa'])
+        & (m['roe'][t] >= g['min_roe'])
+        & np.isfinite(m['ey_ep'][t])
     )

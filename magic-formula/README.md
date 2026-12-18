@@ -21,10 +21,17 @@ export MF_CACHE_DIR=/path/to/pit_cache   # directory with pit_nyse_nasdaq_prices
 jupyter notebook Magic_Formula_Blog_Post.ipynb
 ```
 
+Run the unit test suite (no external cache required):
+
+```bash
+python -m unittest discover -s tests -v
+```
+
 ## Structure
 
 - [`Magic_Formula_Blog_Post.ipynb`](Magic_Formula_Blog_Post.ipynb) — End-to-end notebook reproducing all tables and figures
 - [`src/data_pipeline.py`](src/data_pipeline.py) — Point-in-time SEC filing alignment, matrix builder, and eligibility gate
 - [`src/backtest.py`](src/backtest.py) — Portfolio simulator, decile analysis, 5-factor attribution, and hyperparameter grid
 - [`src/analysis.py`](src/analysis.py) — Scatterplots, decile plots, factor charts, and optimum comparison plots
+- [`tests/`](tests/) — Unit tests covering PIT alignment, gating, backtest engine, and plotting
 - [`figures/`](figures/) — Generated PNG figures
