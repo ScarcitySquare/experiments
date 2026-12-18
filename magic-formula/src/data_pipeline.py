@@ -61,10 +61,12 @@ def rk(x: np.ndarray | pd.Series) -> np.ndarray:
 def zscore_clip(x: np.ndarray | pd.Series, clip: float = 3.0) -> np.ndarray:
     """Cross-sectional z-score clipped at +-clip sigma to prevent outlier distortion."""
     arr = np.asarray(x, dtype=float)
-    if arr.size == 0 or not np.isfinite(arr).any():
+    finite_mask = np.isfinite(arr)
+    if arr.size == 0 or not finite_mask.any():
         return np.zeros_like(arr, dtype=float)
-    mu = float(np.nanmean(arr))
-    sd = float(np.nanstd(arr))
+    finite_vals = arr[finite_mask]
+    mu = float(np.mean(finite_vals))
+    sd = float(np.std(finite_vals))
     if not np.isfinite(sd) or sd < 1e-12:
         return np.zeros_like(arr, dtype=float)
     return np.clip((arr - mu) / sd, -clip, clip)

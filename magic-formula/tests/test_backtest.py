@@ -60,6 +60,25 @@ class TestBacktest(unittest.TestCase):
         self.assertEqual(avg_el, 0.0)
         self.assertTrue(np.allclose(s_ret.to_numpy(), 0.0))
 
+    def test_sim_top_n_exceeds_eligible_and_nan_return_mid_hold(self) -> None:
+        p = make_synthetic_panel(n_days=80, n_tics=6, start_idx=10)
+        # Make ret[12, 0] NaN mid-hold; portfolio return on day 12 must remain finite
+        p['mats']['ret'][12, 0] = np.nan
+        # top_n=30 exceeds 6 eligible tickers: weights must normalize to 1/6 each
+        p['mats']['ret'][11, :] = 0.01
+        s_ret, avg_el = sim(p, score_og, reb=63, top_n=30, tc_bps=0.0)
+        self.assertEqual(avg_el, 6.0)
+        self.assertAlmostEqual(float(s_ret.iloc[0]), 0.01, places=6)
+        self.assertTrue(np.isfinite(s_ret.to_numpy()).all())
+
+    def test_sim_no_same_day_lookahead(self) -> None:
+        p = make_synthetic_panel(n_days=60, n_tics=4, start_idx=10)
+        # Rebalance at t=10 uses scores at t=10 and earns ret[11]; shock at t=10 must not appear in s_ret
+        p['mats']['ret'][10, :] = 0.50
+        p['mats']['ret'][11, :] = 0.02
+        s_ret, _ = sim(p, score_og, reb=63, top_n=2, tc_bps=0.0)
+        self.assertAlmostEqual(float(s_ret.iloc[0]), 0.02, places=6)
+
     def test_calc_stats_known_series(self) -> None:
         dates = pd.bdate_range('2020-01-01', periods=252)
         daily_r = 0.0005

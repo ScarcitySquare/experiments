@@ -30,6 +30,22 @@ class TestDataPipeline(unittest.TestCase):
         # From second filing onward: 200.0
         self.assertTrue((aligned.iloc[6:] == 200.0).all())
 
+    def test_align_pit_weekend_holiday_and_unsorted(self) -> None:
+        # Trading days: Thu 2022-01-06, Fri 2022-01-07, Mon 2022-01-10, Tue 2022-01-11
+        idx = pd.DatetimeIndex(['2022-01-06', '2022-01-07', '2022-01-10', '2022-01-11'])
+        # Unsorted filings including a Saturday filing (2022-01-08, non-trading day)
+        filings = pd.Series(
+            [200.0, 100.0],
+            index=pd.DatetimeIndex(['2022-01-08', '2022-01-06']),
+        )
+        aligned = align_pit(filings, idx)
+        # Thu & Fri see the 2022-01-06 filing (100.0); Saturday's filing must NOT leak to Friday
+        self.assertEqual(aligned.loc['2022-01-06'], 100.0)
+        self.assertEqual(aligned.loc['2022-01-07'], 100.0)
+        # Next trading day (Monday) picks up Saturday's filing
+        self.assertEqual(aligned.loc['2022-01-10'], 200.0)
+        self.assertEqual(aligned.loc['2022-01-11'], 200.0)
+
     def test_align_pit_handles_none_or_empty(self) -> None:
         idx = pd.bdate_range('2022-01-03', periods=5)
         self.assertTrue(align_pit(None, idx).isna().all())
@@ -43,11 +59,17 @@ class TestDataPipeline(unittest.TestCase):
         self.assertLess(ranks[2], ranks[1])
         self.assertLess(ranks[1], ranks[3])
 
-    def test_zscore_clip_outliers_and_constant(self) -> None:
-        x = np.array([0.0, 1.0, 2.0, 3.0, 1000.0])
+    def test_zscore_clip_outliers_nans_infs_and_constant(self) -> None:
+        x = np.array([0.0, 1.0, 2.0, np.nan, 1000.0])
         z = zscore_clip(x, clip=2.5)
-        self.assertLessEqual(float(np.max(z)), 2.5)
-        self.assertGreaterEqual(float(np.min(z)), -2.5)
+        self.assertTrue(np.isnan(z[3]))
+        self.assertLessEqual(float(np.nanmax(z)), 2.5)
+        self.assertGreaterEqual(float(np.nanmin(z)), -2.5)
+
+        inf_arr = np.array([1.0, 2.0, np.inf])
+        z_inf = zscore_clip(inf_arr, clip=3.0)
+        self.assertAlmostEqual(float(z_inf[2]), 3.0)
+        self.assertTrue(np.isfinite(z_inf).all())
 
         const = np.array([5.0, 5.0, 5.0])
         self.assertTrue(np.allclose(zscore_clip(const), 0.0))
@@ -128,6 +150,56 @@ class TestDataPipeline(unittest.TestCase):
         self.assertTrue(np.isnan(panel['mats']['roa'][0, 0]))
         # At start_idx (2017-01-03), ROA is populated from 2016-06-01 filing
         self.assertTrue(np.isfinite(panel['mats']['roa'][panel['start_idx'], 0]))
+
+    def test_load_pit_panel_tz_mismatch_gaps_and_zero_denominators(self) -> None:
+        dates = pd.bdate_range('2016-01-04', '2017-06-30')
+        n = len(dates)
+        spx_df = pd.DataFrame({'Close': np.linspace(2000.0, 2400.0, n)}, index=dates)
+        ndx_df = pd.DataFrame({'Close': np.linspace(4500.0, 5500.0, n)}, index=dates)
+
+        # Ticker with tz-aware index, late IPO (starts at day 30), and an 8-day halt gap (>5d ffill limit)
+        tz_dates = dates.tz_localize('America/New_York')
+        close_vals = np.linspace(20.0, 30.0, n)
+        close_vals[:30] = np.nan
+        close_vals[100:108] = np.nan
+        gap_df = pd.DataFrame(
+            {'Close': close_vals, 'Volume': np.full(n, 1_000_000.0)},
+            index=tz_dates,
+        )
+        prices = {'^GSPC': spx_df, '^NDX': ndx_df, 'GAP': gap_df}
+
+        # Zero equity, zero assets, missing ebit_ttm (must fall back to ni_ttm without inf)
+        filing_dates = pd.DatetimeIndex(['2016-06-01'])
+        sec_data = {
+            'GAP': {
+                'ni_ttm': pd.Series([1e8], index=filing_dates),
+                'ebit_ttm': None,
+                'eps_ttm': pd.Series([1.0], index=filing_dates),
+                'assets': pd.Series([0.0], index=filing_dates),
+                'equity': pd.Series([-5e7], index=filing_dates),
+                'debt': pd.Series([0.0], index=filing_dates),
+                'cash': pd.Series([0.0], index=filing_dates),
+                'shares': pd.Series([1e8], index=filing_dates),
+            }
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with open(os.path.join(tmpdir, 'pit_nyse_nasdaq_prices.pkl'), 'wb') as f:
+                pickle.dump(prices, f)
+            with open(os.path.join(tmpdir, 'pit_nyse_nasdaq_sec.pkl'), 'wb') as f:
+                pickle.dump(sec_data, f)
+            panel = load_pit_panel(tmpdir, start_date='2017-01-03')
+
+        # Pre-IPO remains NaN
+        self.assertTrue(np.isnan(panel['mats']['close'][0, 0]))
+        # Within 5-day ffill limit (day 102) is filled, beyond limit (day 106) is NaN
+        self.assertTrue(np.isfinite(panel['mats']['close'][102, 0]))
+        self.assertTrue(np.isnan(panel['mats']['close'][106, 0]))
+        # Zero assets / negative equity must produce NaN, never +/-inf
+        self.assertTrue(np.isnan(panel['mats']['roa'][-1, 0]))
+        self.assertTrue(np.isnan(panel['mats']['roe'][-1, 0]))
+        # Missing ebit_ttm falls back to ni_ttm -> finite ey_ev
+        self.assertTrue(np.isfinite(panel['mats']['ey_ev'][-1, 0]))
 
 
 if __name__ == '__main__':
