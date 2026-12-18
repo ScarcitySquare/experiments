@@ -69,7 +69,7 @@ def zscore_clip(x: np.ndarray | pd.Series, clip: float = 3.0) -> np.ndarray:
     sd = float(np.std(finite_vals))
     if not np.isfinite(sd) or sd < 1e-12:
         return np.zeros_like(arr, dtype=float)
-    return np.clip((arr - mu) / sd, -clip, clip)
+    return np.asarray(np.clip((arr - mu) / sd, -clip, clip), dtype=float)
 
 
 DEFAULT_GATE: UniverseGate = {
