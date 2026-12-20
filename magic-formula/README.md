@@ -4,6 +4,10 @@ A 10-year (`2017–2026`) point-in-time evaluation of Joel Greenblatt's Magic Fo
 
 For the full narrative, charts, and discussion, read the post: **[Does the Magic Formula Still Work? As of Late 2026](http://scarcitysquare.com/posts/magic-formula-2026/)**.
 
+A video version of this study is on the [ScarcitySquare YouTube channel](https://www.youtube.com/@ScarcitySquare): **[Does the Magic Formula Still Beat the Market? (2017–2026 Backtest)](https://youtu.be/SNKRYjuQVtw)**.
+
+Contact: [contact@scarcitysquare.com](mailto:contact@scarcitysquare.com)
+
 ## Key Findings
 
 - **Excess Return Over the Base Pool:** Inside an equal-weighted Quality Base averaging `468` eligible stocks (`12.74%/yr`), both 50/50 Quality + Valuation rules deliver substantial excess return: **Original MF (`ROIC + EBIT/EV`, Ann 30)** compounds at **`17.98%/yr`** (`0.64` Sharpe) and **Our Ranking (`ROA + ROE + E/P`, Ann 30)** at **`19.31%/yr`** (`0.69` Sharpe), versus **`12.19%/yr`** for the S&P 500.
