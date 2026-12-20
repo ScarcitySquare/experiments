@@ -36,3 +36,11 @@ python -m unittest discover -s tests -v
 - [`src/analysis.py`](src/analysis.py) — Scatterplots, decile plots, factor charts, and optimum comparison plots
 - [`tests/`](tests/) — Unit tests covering PIT alignment, gating, backtest engine, and plotting
 - [`figures/`](figures/) — Generated PNG figures
+
+## Disclaimer
+
+This study is research and education, not investment advice. Backtested results are not a forecast, and past performance does not predict future returns. The sample has known limits, including survivorship bias from using currently listed tickers.
+
+## License
+
+The code in this repository is released under the [MIT License](../LICENSE).
